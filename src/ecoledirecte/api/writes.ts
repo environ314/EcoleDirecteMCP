@@ -102,8 +102,8 @@ export function cahierUploadParams(operation: CahierUpload): Record<string, unkn
 }
 
 export function encodePlainText(value: string, message: boolean): string {
-  let html = `<p>${value.replace(/[&<>]/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[char]!)
-    .replace(/\r\n?|\n/g, "<br>")}</p>`;
+  // Keep message formatting browser-compatible; rich Markdown conversion is for cahier content only.
+  let html = message ? `<p>${escapeHtml(value).replace(/\r\n?|\n/g, "<br>")}</p>` : markdownCahierToHtml(value);
   if (message) {
     // The composer entity-encodes non-ASCII HTML before converting it to Base64.
     html = html.replace(/[^\x00-\x7F]|[\x24\x25\x40]/gu, (char) => `&#${char.codePointAt(0)};`);
@@ -111,6 +111,67 @@ export function encodePlainText(value: string, message: boolean): string {
   const encoded = Buffer.from(html, "utf8").toString("base64");
   if (encoded.length > 1_048_576) throw new Error("Encoded content exceeds the 1 MiB write limit.");
   return encoded;
+}
+
+/** Convert the supported plain-text/Markdown subset into CKEditor-compatible cahier HTML. */
+export function markdownCahierToHtml(value: string): string {
+  const protectedMath: string[] = [];
+  let marker = "\uE000EDMATH";
+  while (value.includes(marker)) marker += "X";
+  // Protect formulas across line breaks before block/inline Markdown handling.
+  const source = value.replace(/\\\(([\s\S]*?)\\\)|\\\[([\s\S]*?)\\\]|\$\$([\s\S]+?)\$\$|\$([^$]+?)\$/g,
+    (whole, inlineParen: string | undefined, displayBracket: string | undefined, displayDollar: string | undefined, inlineDollar: string | undefined) => {
+      const display = displayBracket !== undefined || displayDollar !== undefined;
+      const formula = inlineParen ?? displayBracket ?? displayDollar ?? inlineDollar ?? "";
+      const delimiters = display ? ["\\[", "\\]"] : ["\\(", "\\)"];
+      protectedMath.push(`<span class="math-tex">${delimiters[0]}${escapeHtml(formula)}${delimiters[1]}</span>`);
+      return `${marker}${protectedMath.length - 1}\uE001`;
+    });
+  const lines = source.replace(/\r\n?/g, "\n").split("\n");
+  const blocks: string[] = [];
+  let paragraph: string[] = [];
+  let list: string[] = [];
+  const flushParagraph = () => {
+    if (paragraph.length) blocks.push(`<p>${paragraph.map(formatInline).join("<br>")}</p>`);
+    paragraph = [];
+  };
+  const flushList = () => {
+    if (list.length) blocks.push(`<ul>${list.map((item) => `<li>${formatInline(item)}</li>`).join("")}</ul>`);
+    list = [];
+  };
+  for (const line of lines) {
+    const item = /^\s*[-*]\s+(.+?)\s*$/.exec(line);
+    if (item) {
+      flushParagraph();
+      list.push(item[1]!);
+    } else if (!line.trim()) {
+      flushParagraph();
+      flushList();
+    } else {
+      flushList();
+      paragraph.push(line);
+    }
+  }
+  flushParagraph();
+  flushList();
+  return blocks.join("").replace(new RegExp(`${marker}(\\d+)\uE001`, "g"), (_match, index: string) => protectedMath[Number(index)]!);
+}
+
+function formatInline(value: string): string {
+  return formatBold(value);
+}
+
+function formatBold(value: string): string {
+  return escapeHtml(value).replace(/\*\*(?=\S)(.+?\S|\S)\*\*/g, "<strong>$1</strong>");
+}
+
+function escapeHtml(value: string): string {
+  return value.replace(/[&<>]/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[char]!);
+}
+
+/** Small safe normalization for optimistic edit guards; never normalize inner text or markup. */
+export function normalizeExpectedHtml(value: string): string {
+  return value.replace(/\r\n?/g, "\n").trim();
 }
 
 export function messagePayload(operation: SendMessage, senderRole: StaffProfile, content: string): Record<string, unknown> {
@@ -155,7 +216,7 @@ export function cahierMaintenanceRequest(operation: CahierMaintenance, raw: Reco
   const { side, cahierId, change } = operation;
   const key = side === "afaire" ? "aFaire" : "seance";
   const detail = record(raw[key]);
-  if (raw.idCDT !== cahierId || !detail || (detail.idCDT != null && detail.idCDT !== cahierId)) {
+  if (raw.idCDT !== cahierId || !detail || (detail.idCDT != null && detail.idCDT !== 0 && detail.idCDT !== cahierId)) {
     throw new Error("The cahier entry or side does not match the preview.");
   }
   const url = (path: string, verb: "post" | "delete") => `${TEACHER_API_BASE}/${API_VERSION}/${path}.awp?verbe=${verb}&v=${encodeURIComponent(version)}`;
@@ -163,7 +224,9 @@ export function cahierMaintenanceRequest(operation: CahierMaintenance, raw: Reco
     const encoded = detail.contenu;
     const html = typeof encoded === "string" && /^[A-Za-z0-9+/]*={0,2}$/.test(encoded) && encoded.length % 4 === 0
       ? Buffer.from(encoded, "base64").toString("utf8") : undefined;
-    if (html !== change.expectedHtml) throw new Error("The cahier text changed since preview.");
+    if (html === undefined || normalizeExpectedHtml(html) !== normalizeExpectedHtml(change.expectedHtml)) {
+      throw new Error("The cahier text changed since preview.");
+    }
     if (change.action === "delete") {
       // Deleting an entry can also affect joined documents or homework submissions.
       if (["documents", "commentaires", "elementsProg", "liensManuel", "cdtPersonnalises"].some((k) =>
