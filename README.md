@@ -222,6 +222,20 @@ Write requests are not retried automatically. If a response is lost or execution
 | QCM and EDForms | Create and manage quizzes, associations, tags, and form drafts; edit questions; publish, close, or schedule forms. |
 | Workspaces and Cloud | Manage topics and topic messages, create folders, rename items, and move items to or restore them from the trash. |
 
+### Markdown and LaTeX support in cahier writes (teacher lesson content)
+
+When adding homework (`add_homework`) or lesson content (`add_lesson_content`), or editing a cahier entry (`manage_cahier_entry` with `action: "edit"`), the plain `text` field accepts a small Markdown subset that is converted into CKEditor-compatible HTML:
+
+- **Headings** — `#` and `##` become `<h3>`, `###` and `####` become `<h4>` (kept visually balanced inside EcoleDirecte's editor).
+- **Bold and italics** — `**text**` becomes `<strong>`, `*text*` becomes `<em>`.
+- **Lists** — lines starting with `- ` or `* ` become `<ul><li>` blocks.
+- **Links** — `[label](https://...)` becomes a safe clickable `<a href="..." target="_blank" rel="noopener noreferrer">` (HTTPS URLs only).
+- **LaTeX** — `\( ... \)` / `\[ ... \]` and `$ ... $` / `$$ ... $$` become `<span class="math-tex">` formulas, rendered by EcoleDirecte's native MathLive/CKEditor pipeline. Ordinary HTML is escaped.
+
+Example: `#### Cours\n- **Théorème** : si \(f(x)=\frac{1}{x}\) alors \(f'(x)=-\frac{1}{x^2}\)\nExercice [n° 12 p. 45](https://example.org/)` produces a heading, a bullet list, a bold label with inline math, and a clickable link.
+
+Messages (`send_message`) intentionally keep the plain-text encoding; only cahier content is converted.
+
 ### Creating evaluations and entering grades
 
 Use `get_teacher_gradebook_catalog` to find the class or group, period, subject and optional sub-subject, and `get_teacher_note_settings` to check the establishment's grading and publication rules.
