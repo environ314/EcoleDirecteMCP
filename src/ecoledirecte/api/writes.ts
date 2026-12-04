@@ -113,35 +113,60 @@ export function encodePlainText(value: string, message: boolean): string {
   return encoded;
 }
 
+function escapeHtml(value: string): string {
+  return value.replace(/[&<>]/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[char]!);
+}
+
 /** Convert the supported plain-text/Markdown subset into CKEditor-compatible cahier HTML. */
 export function markdownCahierToHtml(value: string): string {
-  const protectedMath: string[] = [];
-  let marker = "\uE000EDMATH";
+  const protectedTokens: string[] = [];
+  let marker = "\uE000EDTOK";
   while (value.includes(marker)) marker += "X";
-  // Protect formulas across line breaks before block/inline Markdown handling.
-  const source = value.replace(/\\\(([\s\S]*?)\\\)|\\\[([\s\S]*?)\\\]|\$\$([\s\S]+?)\$\$|\$([^$]+?)\$/g,
-    (whole, inlineParen: string | undefined, displayBracket: string | undefined, displayDollar: string | undefined, inlineDollar: string | undefined) => {
+  const protect = (html: string): string => {
+    protectedTokens.push(html);
+    return `${marker}${protectedTokens.length - 1}\uE001`;
+  };
+
+  // 1. Protect LaTeX formulas across line breaks before block/inline Markdown handling.
+  let source = value.replace(
+    /\\\(([\s\S]*?)\\\)|\\\[([\s\S]*?)\\\]|\$\$([\s\S]+?)\$\$|\$([^$]+?)\$/g,
+    (_whole, inlineParen?: string, displayBracket?: string, displayDollar?: string, inlineDollar?: string) => {
       const display = displayBracket !== undefined || displayDollar !== undefined;
       const formula = inlineParen ?? displayBracket ?? displayDollar ?? inlineDollar ?? "";
       const delimiters = display ? ["\\[", "\\]"] : ["\\(", "\\)"];
-      protectedMath.push(`<span class="math-tex">${delimiters[0]}${escapeHtml(formula)}${delimiters[1]}</span>`);
-      return `${marker}${protectedMath.length - 1}\uE001`;
-    });
+      return protect(`<span class="math-tex">${delimiters[0]}${escapeHtml(formula)}${delimiters[1]}</span>`);
+    }
+  );
+
+  // 2. Protect Markdown links [label](https://...) and convert them to safe <a> tags.
+  source = source.replace(/\[([^\]]+)\]\((https:\/\/[^\s)]+)\)/g, (_whole, label: string, url: string) => {
+    return protect(`<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${formatBoldItalic(label)}</a>`);
+  });
+
   const lines = source.replace(/\r\n?/g, "\n").split("\n");
   const blocks: string[] = [];
   let paragraph: string[] = [];
   let list: string[] = [];
+
   const flushParagraph = () => {
-    if (paragraph.length) blocks.push(`<p>${paragraph.map(formatInline).join("<br>")}</p>`);
+    if (paragraph.length) blocks.push(`<p>${paragraph.map(formatBoldItalic).join("<br>")}</p>`);
     paragraph = [];
   };
   const flushList = () => {
-    if (list.length) blocks.push(`<ul>${list.map((item) => `<li>${formatInline(item)}</li>`).join("")}</ul>`);
+    if (list.length) blocks.push(`<ul>${list.map((item) => `<li>${formatBoldItalic(item)}</li>`).join("")}</ul>`);
     list = [];
   };
+
   for (const line of lines) {
+    const heading = /^\s*(#{1,4})\s+(.+?)\s*$/.exec(line);
     const item = /^\s*[-*]\s+(.+?)\s*$/.exec(line);
-    if (item) {
+    if (heading) {
+      flushParagraph();
+      flushList();
+      // Map # / ## / ### / #### to h3 / h4 so headings remain visually balanced inside ÉcoleDirecte
+      const level = heading[1]!.length <= 2 ? 3 : 4;
+      blocks.push(`<h${level}>${formatBoldItalic(heading[2]!)}</h${level}>`);
+    } else if (item) {
       flushParagraph();
       list.push(item[1]!);
     } else if (!line.trim()) {
@@ -154,19 +179,14 @@ export function markdownCahierToHtml(value: string): string {
   }
   flushParagraph();
   flushList();
-  return blocks.join("").replace(new RegExp(`${marker}(\\d+)\uE001`, "g"), (_match, index: string) => protectedMath[Number(index)]!);
+
+  return blocks.join("").replace(new RegExp(`${marker}(\\d+)\uE001`, "g"), (_match, index: string) => protectedTokens[Number(index)]!);
 }
 
-function formatInline(value: string): string {
-  return formatBold(value);
-}
-
-function formatBold(value: string): string {
-  return escapeHtml(value).replace(/\*\*(?=\S)(.+?\S|\S)\*\*/g, "<strong>$1</strong>");
-}
-
-function escapeHtml(value: string): string {
-  return value.replace(/[&<>]/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[char]!);
+function formatBoldItalic(value: string): string {
+  return escapeHtml(value)
+    .replace(/\*\*(?=\S)(.+?\S|\S)\*\*/g, "<strong>$1</strong>")
+    .replace(/\*(?=\S)([^*\n]+?\S|\S)\*/g, "<em>$1</em>");
 }
 
 /** Small safe normalization for optimistic edit guards; never normalize inner text or markup. */
