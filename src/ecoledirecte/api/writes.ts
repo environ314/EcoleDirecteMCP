@@ -44,6 +44,7 @@ export const writeOperationSchema = z.discriminatedUnion("kind", [
   }).strict(),
   z.object({ kind: z.literal("add_homework"), accountId: id, slot, text, assignedOn: date,
     onlineSubmission: z.boolean().default(false),
+    interrogation: z.boolean().default(false),
   }).strict(),
   z.object({ kind: z.literal("add_lesson_content"), accountId: id, slot, text }).strict(),
   z.object({ kind: z.literal("attach_cahier_document"), accountId: id, slot, cahierId: id,
@@ -52,8 +53,16 @@ export const writeOperationSchema = z.discriminatedUnion("kind", [
   }).strict(),
   z.object({ kind: z.literal("manage_cahier_entry"), accountId: id, slot, cahierId: id, side,
     change: z.discriminatedUnion("action", [
-      z.object({ action: z.literal("edit"), expectedHtml: z.string().max(1_048_576), text }).strict(),
-      z.object({ action: z.literal("delete"), expectedHtml: z.string().max(1_048_576) }).strict(),
+      // `force: true` (or an omitted expectedHtml) skips the optimistic edit guard:
+      // useful when the caller cannot transcribe the stored HTML byte-exactly (entity
+      // escaping through LLM/tool JSON layers). Last-write-wins; the entry and side
+      // are still verified against the preview before any mutation is applied.
+      z.object({ action: z.literal("edit"),
+        expectedHtml: z.string().max(1_048_576).optional(),
+        force: z.boolean().optional(), text }).strict(),
+      z.object({ action: z.literal("delete"),
+        expectedHtml: z.string().max(1_048_576).optional(),
+        force: z.boolean().optional() }).strict(),
       z.object({ action: z.literal("add_textbook_link"), url: textbookUrl, label: shortText }).strict(),
       z.object({ action: z.literal("remove_textbook_link"), url: textbookUrl }).strict(),
       z.object({ action: z.literal("delete_attachment"), attachmentId: z.union([id, pathSegment]), expectedName: shortText }).strict(),
@@ -225,6 +234,7 @@ export function cahierSavePayload(operation: CahierAddition, slot: Record<string
     body.aFaire = { ...side, idCDT: 0, idDevoir: 0, donneLe: operation.assignedOn,
       rendreEnLigne: operation.onlineSubmission, tags: [], cdtPersonnalises: [] };
     body.travailAFaire = true;
+    if (operation.interrogation) body.interrogation = true;
   } else {
     body.seance = side;
     body.contenuDeSeance = true;
@@ -244,7 +254,11 @@ export function cahierMaintenanceRequest(operation: CahierMaintenance, raw: Reco
     const encoded = detail.contenu;
     const html = typeof encoded === "string" && /^[A-Za-z0-9+/]*={0,2}$/.test(encoded) && encoded.length % 4 === 0
       ? Buffer.from(encoded, "base64").toString("utf8") : undefined;
-    if (html === undefined || normalizeExpectedHtml(html) !== normalizeExpectedHtml(change.expectedHtml)) {
+    const forced = change.force === true;
+    if (forced && !change.expectedHtml && html === undefined && change.action === "edit") {
+      throw new Error("The cahier entry content could not be decoded; refusing to edit blindly.");
+    }
+    if (!forced && (html === undefined || normalizeExpectedHtml(html) !== normalizeExpectedHtml(change.expectedHtml ?? ""))) {
       throw new Error("The cahier text changed since preview.");
     }
     if (change.action === "delete") {
