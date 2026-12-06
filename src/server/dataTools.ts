@@ -136,6 +136,16 @@ const teacherEmploiDuTempsQuerySchema = {
   dateFin: z.string(),
 };
 
+const consultationClassesQuerySchema = {
+  ...teacherQuerySchema,
+  query: z.string().optional(),
+};
+
+const consultationGroupsQuerySchema = {
+  ...teacherQuerySchema,
+  query: z.string().optional(),
+};
+
 const consultationTeachersQuerySchema = {
   ...teacherQuerySchema,
   name: z.string().optional(),
@@ -652,22 +662,22 @@ export function registerDataTools(server: McpServer, data: EdDataService): void 
 
   server.tool(
     "list_establishment_classes",
-    "Consultation: list ALL classes of the teacher's establishment(s), grouped by establishment and niveau, with class ids and professeurs principaux. Use ids with get_establishment_emploi_du_temps (typeEntity C).",
-    teacherQuerySchema,
+    "Consultation: list ALL classes of the teacher's establishment(s), grouped by establishment and niveau, with class ids and professeurs principaux. Optional `query` filter (case-insensitive, matches code/label/niveau/head teacher). Use ids with get_establishment_emploi_du_temps (typeEntity C).",
+    consultationClassesQuerySchema,
     async (args) => serialize(async () => {
       log("info", "list_establishment_classes tool invoked");
-      const result = await data.getEstablishmentList(args);
+      const result = await data.getEstablishmentClasses(args);
       return resultForEstablishmentClasses(result);
     }),
   );
 
   server.tool(
     "list_establishment_groups",
-    "Consultation: list ALL groups of the teacher's establishment(s), with group ids. Use ids with get_establishment_emploi_du_temps (typeEntity G).",
-    teacherQuerySchema,
+    "Consultation: list ALL groups of the teacher's establishment(s), with group ids. Optional `query` filter (case-insensitive, matches code/label). Use ids with get_establishment_emploi_du_temps (typeEntity G).",
+    consultationGroupsQuerySchema,
     async (args) => serialize(async () => {
       log("info", "list_establishment_groups tool invoked");
-      const result = await data.getEstablishmentList(args);
+      const result = await data.listEstablishmentGroups(args);
       return resultForEstablishmentGroups(result);
     }),
   );
@@ -1224,7 +1234,7 @@ function successResult(
     content: [
       {
         type: "text" as const,
-        text: `${summary}\n\n${JSON.stringify(payload, null, options.compact ? undefined : 2)}`,
+        text: `${summary}\n\n${JSON.stringify(payload, null, options.compact === false ? 2 : undefined)}`,
       },
     ],
     isError: false,

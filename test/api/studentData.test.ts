@@ -316,7 +316,7 @@ describe("student data normalizers", () => {
       modified: true,
       hasLessonContent: true,
       hasHomework: true,
-      cancelled: false,
+      // cancelled stays false in the source: the flag is omitted entirely (token economy).
     });
   });
 });

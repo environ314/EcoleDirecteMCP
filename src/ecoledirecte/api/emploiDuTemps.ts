@@ -9,8 +9,9 @@ export interface EmploiDuTempsEvent {
   startDate: string;
   endDate: string;
   color?: string;
-  dispensable: boolean;
-  dispensed: boolean;
+  /** Flag fields are emitted only when true — false is the default and omitted to save context tokens. */
+  dispensable?: boolean;
+  dispensed?: boolean;
   teacher?: string;
   room?: string;
   className?: string;
@@ -19,13 +20,13 @@ export interface EmploiDuTempsEvent {
   eventId?: number;
   groupName?: string;
   groupCode?: string;
-  flexible: boolean;
+  flexible?: boolean;
   groupId?: number;
   icon?: string;
-  modified: boolean;
-  hasLessonContent: boolean;
-  hasHomework: boolean;
-  cancelled: boolean;
+  modified?: boolean;
+  hasLessonContent?: boolean;
+  hasHomework?: boolean;
+  cancelled?: boolean;
 }
 
 export interface EmploiDuTempsDay {
@@ -106,8 +107,8 @@ function normalizeEvent(value: unknown): EmploiDuTempsEvent[] {
     startDate,
     endDate,
     ...(asString(event?.color) ? { color: asString(event?.color) } : {}),
-    dispensable: asBooleanLike(event?.dispensable) ?? false,
-    dispensed: asBooleanLike(event?.dispense) ?? false,
+    ...(asBooleanLike(event?.dispensable) ? { dispensable: true } : {}),
+    ...(asBooleanLike(event?.dispense) ? { dispensed: true } : {}),
     ...(asString(event?.prof) ? { teacher: asString(event?.prof) } : {}),
     ...(asString(event?.salle) ? { room: asString(event?.salle) } : {}),
     ...(asString(event?.classe) ? { className: asString(event?.classe) } : {}),
@@ -116,13 +117,13 @@ function normalizeEvent(value: unknown): EmploiDuTempsEvent[] {
     ...(asNumber(event?.evenementId) !== undefined ? { eventId: asNumber(event?.evenementId) } : {}),
     ...(asString(event?.groupe) ? { groupName: asString(event?.groupe) } : {}),
     ...(asString(event?.groupeCode) ? { groupCode: asString(event?.groupeCode) } : {}),
-    flexible: asBooleanLike(event?.isFlexible) ?? false,
+    ...(asBooleanLike(event?.isFlexible) ? { flexible: true } : {}),
     ...(asNumber(event?.groupeId) !== undefined ? { groupId: asNumber(event?.groupeId) } : {}),
     ...(asString(event?.icone) ? { icon: asString(event?.icone) } : {}),
-    modified: asBooleanLike(event?.isModifie) ?? false,
-    hasLessonContent: asBooleanLike(event?.contenuDeSeance) ?? false,
-    hasHomework: asBooleanLike(event?.devoirAFaire) ?? false,
-    cancelled: asBooleanLike(event?.isAnnule) ?? false,
+    ...(asBooleanLike(event?.isModifie) ? { modified: true } : {}),
+    ...(asBooleanLike(event?.contenuDeSeance) ? { hasLessonContent: true } : {}),
+    ...(asBooleanLike(event?.devoirAFaire) ? { hasHomework: true } : {}),
+    ...(asBooleanLike(event?.isAnnule) ? { cancelled: true } : {}),
   }];
 }
 

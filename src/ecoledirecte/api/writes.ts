@@ -7,6 +7,8 @@ const id = z.number().int().positive().safe();
 const date = z.string().date();
 const shortText = z.string().trim().min(1).max(120);
 const pathSegment = shortText.refine((value) => value !== "." && value !== "..", "Expected an ÉcoleDirecte code");
+// Defense in depth on top of encodeURIComponent: reject path separators outright.
+const safeSegment = pathSegment.refine((value) => !/[/\\]/.test(value), "Path separators are not allowed");
 const text = z.string().min(1).max(1_048_576).refine((value) => value.trim().length > 0, "Content is required");
 
 const recipient = z.object({
@@ -21,7 +23,7 @@ const slot = z.object({
   date,
   entityId: id,
   entityType: z.enum(["C", "G"]),
-  entityCode: pathSegment,
+  entityCode: safeSegment,
   subjectCode: pathSegment,
   courseId: id.optional().describe("If present, must still match the timetable slot at execution"),
 }).strict().describe("Copy these exact values from get_teacher_cahier_de_textes");
@@ -53,10 +55,11 @@ export const writeOperationSchema = z.discriminatedUnion("kind", [
   }).strict(),
   z.object({ kind: z.literal("manage_cahier_entry"), accountId: id, slot, cahierId: id, side,
     change: z.discriminatedUnion("action", [
-      // `force: true` (or an omitted expectedHtml) skips the optimistic edit guard:
-      // useful when the caller cannot transcribe the stored HTML byte-exactly (entity
-      // escaping through LLM/tool JSON layers). Last-write-wins; the entry and side
-      // are still verified against the preview before any mutation is applied.
+      // The optimistic edit guard is skipped ONLY with an explicit `force: true`.
+      // `expectedHtml` alone is the normal (guarded) path: the current content is
+      // decoded and compared byte-exactly before any mutation. Omitting BOTH is
+      // rejected at runtime ("Provide the expected current HTML or set force: true"),
+      // and an undecodable entry can never be edited blindly — delete still works.
       z.object({ action: z.literal("edit"),
         expectedHtml: z.string().max(1_048_576).optional(),
         force: z.boolean().optional(), text }).strict(),
@@ -65,7 +68,7 @@ export const writeOperationSchema = z.discriminatedUnion("kind", [
         force: z.boolean().optional() }).strict(),
       z.object({ action: z.literal("add_textbook_link"), url: textbookUrl, label: shortText }).strict(),
       z.object({ action: z.literal("remove_textbook_link"), url: textbookUrl }).strict(),
-      z.object({ action: z.literal("delete_attachment"), attachmentId: z.union([id, pathSegment]), expectedName: shortText }).strict(),
+      z.object({ action: z.literal("delete_attachment"), attachmentId: z.union([id, safeSegment]), expectedName: shortText }).strict(),
     ]),
   }).strict(),
   createGradebookEvaluationSchema,
@@ -255,7 +258,10 @@ export function cahierMaintenanceRequest(operation: CahierMaintenance, raw: Reco
     const html = typeof encoded === "string" && /^[A-Za-z0-9+/]*={0,2}$/.test(encoded) && encoded.length % 4 === 0
       ? Buffer.from(encoded, "base64").toString("utf8") : undefined;
     const forced = change.force === true;
-    if (forced && !change.expectedHtml && html === undefined && change.action === "edit") {
+    if (!forced && change.expectedHtml === undefined) {
+      throw new Error("Provide the expected current HTML (expectedHtml) or set force: true to skip the edit guard.");
+    }
+    if (html === undefined && change.action === "edit") {
       throw new Error("The cahier entry content could not be decoded; refusing to edit blindly.");
     }
     if (!forced && (html === undefined || normalizeExpectedHtml(html) !== normalizeExpectedHtml(change.expectedHtml ?? ""))) {

@@ -86,6 +86,8 @@ import {
   type SessionsRdvPayload,
 } from "../api/sessionsRdv.js";
 import {
+  filterEstablishmentClasses,
+  filterEstablishmentGroups,
   normalizeEstablishmentListResponse,
   normalizeEstablishmentUsersResponse,
   type EstablishmentListPayload,
@@ -280,7 +282,15 @@ export interface TeacherQuery {
 
 // ── Consultation (CONSULTATION_ETABLISSEMENT) ──────────────────
 
-export interface ConsultationListQuery extends TeacherQuery {}
+export interface ConsultationListQuery extends TeacherQuery {
+  /** Case-insensitive substring filter (code, label, level label, head teachers). */
+  query?: string;
+}
+
+export interface ConsultationGroupsQuery extends TeacherQuery {
+  /** Case-insensitive substring filter on group code or label. */
+  query?: string;
+}
 
 export interface ConsultationTeachersQuery extends TeacherQuery {
   /** Filter directory client-side by (case-insensitive) substring of "prénom nom" or "nom". */
@@ -2234,7 +2244,7 @@ export class EdDataService {
   // ── Consultation (CONSULTATION_ETABLISSEMENT) ──────────────────
 
   /** Full establishment tree: every class (grouped by niveau/establishment) and every group. */
-  async getEstablishmentList(
+  async getEstablishmentClasses(
     query: ConsultationListQuery = {},
   ): Promise<DataResult<EstablishmentListResult>> {
     const teacher = await this.ensureTeacherSelection(query.accountId);
@@ -2253,12 +2263,50 @@ export class EdDataService {
       );
     }
 
+    const data = query.query
+      ? filterEstablishmentClasses(normalized.data, query.query)
+      : normalized.data;
+
     return {
       ok: true,
       data: {
         scope: "teacher",
         teacher: summarizeTeacher(teacher.data),
-        ...normalized.data,
+        ...data,
+      },
+    };
+  }
+
+  /** Every group of the establishment(s), optional case-insensitive query filter. */
+  async listEstablishmentGroups(
+    query: ConsultationGroupsQuery = {},
+  ): Promise<DataResult<EstablishmentListResult>> {
+    const teacher = await this.ensureTeacherSelection(query.accountId);
+    if (!teacher.ok) return teacher;
+
+    const response = await this.fetchData(
+      establishmentListUrl({ version: this.http.version }),
+    );
+    if (!response.ok) return response;
+
+    const normalized = normalizeEstablishmentListResponse(response.data);
+    if (!normalized.ok || !normalized.data) {
+      return this.failure(
+        normalized.message ?? `Unexpected establishment list response code ${normalized.code}`,
+        true,
+      );
+    }
+
+    const data = query.query
+      ? filterEstablishmentGroups(normalized.data, query.query)
+      : normalized.data;
+
+    return {
+      ok: true,
+      data: {
+        scope: "teacher",
+        teacher: summarizeTeacher(teacher.data),
+        ...data,
       },
     };
   }

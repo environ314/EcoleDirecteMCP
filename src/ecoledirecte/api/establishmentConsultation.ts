@@ -21,9 +21,6 @@ export interface EstablishmentConsultationClass {
   id: number;
   code?: string;
   label?: string;
-  establishmentId: number;
-  levelId?: number;
-  levelLabel?: string;
   /** Professeurs principaux (nom complet), si fournis. */
   headTeachers?: string[];
 }
@@ -153,6 +150,52 @@ export function normalizeEstablishmentUsersResponse(
   };
 }
 
+// ── Filtering (token economy: narrow before the payload reaches the LLM) ──
+
+/** Case-insensitive substring match on code, label, level label or head teacher names. */
+export function filterEstablishmentClasses(
+  payload: EstablishmentListPayload,
+  query: string,
+): EstablishmentListPayload {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return payload;
+  const matches = (haystack: (string | undefined)[]) =>
+    haystack.some((part) => part?.toLowerCase().includes(needle));
+  const establishments = payload.establishments
+    .map((establishment) => ({
+      ...establishment,
+      levels: establishment.levels
+        .map((level) => ({
+          ...level,
+          classes: level.classes.filter((cls) =>
+            matches([cls.code, cls.label, level.label, ...(cls.headTeachers ?? [])])),
+        }))
+        .filter((level) => level.classes.length > 0),
+    }))
+    .filter((establishment) => establishment.levels.length > 0);
+  return {
+    ...payload,
+    establishments,
+    totalClasses: establishments.reduce(
+      (total, establishment) =>
+        total + establishment.levels.reduce((sum, level) => sum + level.classes.length, 0),
+      0,
+    ),
+  };
+}
+
+/** Case-insensitive substring match on code or label. */
+export function filterEstablishmentGroups(
+  payload: EstablishmentListPayload,
+  query: string,
+): EstablishmentListPayload {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return payload;
+  const groups = payload.groups.filter((group) =>
+    group.code?.toLowerCase().includes(needle) || group.label?.toLowerCase().includes(needle));
+  return { ...payload, groups, totalGroups: groups.length };
+}
+
 // ── Internal helpers ───────────────────────────────────────────
 
 function normalizeEstablishment(entry: unknown): EstablishmentConsultationEstablishment[] {
@@ -160,41 +203,34 @@ function normalizeEstablishment(entry: unknown): EstablishmentConsultationEstabl
   if (typeof e.id !== "number") return [];
 
   const levels = (Array.isArray(e.niveaux) ? e.niveaux : [])
-    .flatMap((level) => normalizeLevel(level, e.id as number));
+    .flatMap((level) => normalizeLevel(level));
 
   return [{
     id: e.id as number,
-    ...(typeof e.code === "string" ? { code: e.code } : {}),
-    ...(typeof e.libelle === "string"
-      ? { label: e.libelle }
-      : typeof e.nom === "string"
-        ? { label: e.nom }
-        : {}),
+    ...(asString(e.code) ? { code: asString(e.code) } : {}),
+    ...(asString(e.libelle) ? { label: asString(e.libelle) } : {}),
     levels,
   }];
 }
 
-function normalizeLevel(entry: unknown, establishmentId: number): EstablishmentConsultationLevel[] {
+function normalizeLevel(entry: unknown): EstablishmentConsultationLevel[] {
   const e = entry as Record<string, unknown>;
   if (typeof e.id !== "number") return [];
 
   const classes = (Array.isArray(e.classes) ? e.classes : [])
-    .flatMap((value) => normalizeClass(value, establishmentId, e.id as number, asString(e.libelle)));
+    .flatMap((value) => normalizeClass(value));
 
   return [{
     id: e.id as number,
-    ...(typeof e.code === "string" ? { code: e.code } : {}),
-    ...(typeof e.libelle === "string" ? { label: e.libelle } : {}),
+    ...(asString(e.code) ? { code: asString(e.code) } : {}),
+    ...(asString(e.libelle) ? { label: asString(e.libelle) } : {}),
     classes,
   }];
 }
 
-function normalizeClass(
-  entry: unknown,
-  establishmentId: number,
-  levelId: number,
-  levelLabel?: string,
-): EstablishmentConsultationClass[] {
+// Classes are nested under establishment → level, so the parent objects already
+// carry establishmentId / levelId / levelLabel: no need to repeat them per class.
+function normalizeClass(entry: unknown): EstablishmentConsultationClass[] {
   const e = entry as Record<string, unknown>;
   // A class carries its real identifier in `id`; `idGroupe` is 0 for classes.
   const id = typeof e.id === "number" && e.id > 0
@@ -215,11 +251,8 @@ function normalizeClass(
 
   return [{
     id,
-    ...(typeof e.code === "string" ? { code: e.code } : {}),
-    ...(typeof e.libelle === "string" ? { label: e.libelle } : {}),
-    establishmentId,
-    levelId,
-    ...(levelLabel ? { levelLabel } : {}),
+    ...(asString(e.code) ? { code: asString(e.code) } : {}),
+    ...(asString(e.libelle) ? { label: asString(e.libelle) } : {}),
     ...(headTeachers.length > 0 ? { headTeachers } : {}),
   }];
 }
@@ -235,8 +268,8 @@ function normalizeGroup(entry: unknown): EstablishmentConsultationGroup[] {
 
   return [{
     id,
-    ...(typeof e.code === "string" ? { code: e.code } : {}),
-    ...(typeof e.libelle === "string" ? { label: e.libelle } : {}),
+    ...(asString(e.code) ? { code: asString(e.code) } : {}),
+    ...(asString(e.libelle) ? { label: asString(e.libelle) } : {}),
     ...(typeof e.etabId === "number" ? { establishmentId: e.etabId } : {}),
   }];
 }

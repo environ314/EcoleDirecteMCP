@@ -265,7 +265,7 @@ describe("additional teacher MCP data tools", () => {
 
     expect(result.isError).toBe(false);
     expect(result.content[0].text).toContain("1 grades across 1 periods (1 subject disciplines) for Thaïs BOUYSSET");
-    expect(result.content[0].text).toContain('"appreciationPP": "Trimestre satisfaisant."');
+    expect(result.content[0].text).toContain('"appreciationPP":"Trimestre satisfaisant."');
     expect(data.getTeacherStudentNotes).toHaveBeenCalledWith({ studentId: 4318 });
   });
 });
