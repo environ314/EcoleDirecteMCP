@@ -6,6 +6,7 @@ export interface TeacherRoom {
   label?: string;
   building?: string;
   floor?: string;
+  location?: string;
   reservable: boolean;
 }
 
@@ -52,6 +53,8 @@ function normalizeRoom(entry: unknown): TeacherRoom[] {
     ...(typeof e.libelle === "string" ? { label: e.libelle } : {}),
     ...(typeof e.batiment === "string" ? { building: e.batiment } : {}),
     ...(typeof e.etage === "string" ? { floor: e.etage } : {}),
-    reservable: e.reservable === true,
+    ...(typeof e.localisation === "string" && e.localisation ? { location: e.localisation } : {}),
+    // Live API returns `isReservable` (observed 06/12/2026); keep `reservable` as a fallback.
+    reservable: e.isReservable === true || e.reservable === true,
   }];
 }

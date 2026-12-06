@@ -1,5 +1,9 @@
 import {
   classVieDeLaClasseUrl,
+  entityEmploiDuTempsUrl,
+  establishmentListUrl,
+  establishmentUsersUrl,
+  type ConsultationEntityType,
   familyDocumentsUrl,
   familyInvoicesUrl,
   familyMessageDetailUrl,
@@ -81,6 +85,12 @@ import {
   normalizeSessionsRdvResponse,
   type SessionsRdvPayload,
 } from "../api/sessionsRdv.js";
+import {
+  normalizeEstablishmentListResponse,
+  normalizeEstablishmentUsersResponse,
+  type EstablishmentListPayload,
+  type EstablishmentUsersPayload,
+} from "../api/establishmentConsultation.js";
 import {
   normalizeVieDeLaClasseResponse,
   type VieDeLaClassePayload,
@@ -266,6 +276,42 @@ export interface FamilyInvoicesQuery {
 
 export interface TeacherQuery {
   accountId?: number;
+}
+
+// ── Consultation (CONSULTATION_ETABLISSEMENT) ──────────────────
+
+export interface ConsultationListQuery extends TeacherQuery {}
+
+export interface ConsultationTeachersQuery extends TeacherQuery {
+  /** Filter directory client-side by (case-insensitive) substring of "prénom nom" or "nom". */
+  name?: string;
+}
+
+export interface ConsultationEmploiDuTempsQuery extends TeacherQuery {
+  entityType: ConsultationEntityType;
+  entityId: number;
+  dateDebut: string;
+  dateFin: string;
+}
+
+export interface EstablishmentListResult extends EstablishmentListPayload {
+  scope: "teacher";
+  teacher: TeacherChoice;
+}
+
+export interface EstablishmentTeachersResult extends EstablishmentUsersPayload {
+  scope: "teacher";
+  teacher: TeacherChoice;
+  name?: string;
+}
+
+export interface EstablishmentEmploiDuTempsResult extends EmploiDuTempsPayload {
+  scope: "teacher";
+  teacher: TeacherChoice;
+  entityType: ConsultationEntityType;
+  entityId: number;
+  dateDebut: string;
+  dateFin: string;
 }
 
 export interface TeacherMessageQuery extends TeacherQuery {
@@ -2180,6 +2226,114 @@ export class EdDataService {
       data: {
         scope: "teacher",
         teacher: summarizeTeacher(teacher.data),
+        ...normalized.data,
+      },
+    };
+  }
+
+  // ── Consultation (CONSULTATION_ETABLISSEMENT) ──────────────────
+
+  /** Full establishment tree: every class (grouped by niveau/establishment) and every group. */
+  async getEstablishmentList(
+    query: ConsultationListQuery = {},
+  ): Promise<DataResult<EstablishmentListResult>> {
+    const teacher = await this.ensureTeacherSelection(query.accountId);
+    if (!teacher.ok) return teacher;
+
+    const response = await this.fetchData(
+      establishmentListUrl({ version: this.http.version }),
+    );
+    if (!response.ok) return response;
+
+    const normalized = normalizeEstablishmentListResponse(response.data);
+    if (!normalized.ok || !normalized.data) {
+      return this.failure(
+        normalized.message ?? `Unexpected establishment list response code ${normalized.code}`,
+        true,
+      );
+    }
+
+    return {
+      ok: true,
+      data: {
+        scope: "teacher",
+        teacher: summarizeTeacher(teacher.data),
+        ...normalized.data,
+      },
+    };
+  }
+
+  /** Teacher directory of the establishment(s), optional case-insensitive name filter. */
+  async listEstablishmentTeachers(
+    query: ConsultationTeachersQuery = {},
+  ): Promise<DataResult<EstablishmentTeachersResult>> {
+    const teacher = await this.ensureTeacherSelection(query.accountId);
+    if (!teacher.ok) return teacher;
+
+    const response = await this.fetchData(
+      establishmentUsersUrl("professeurs", { version: this.http.version }),
+    );
+    if (!response.ok) return response;
+
+    const normalized = normalizeEstablishmentUsersResponse(response.data);
+    if (!normalized.ok || !normalized.data) {
+      return this.failure(
+        normalized.message ?? `Unexpected establishment teachers response code ${normalized.code}`,
+        true,
+      );
+    }
+
+    const name = query.name?.trim().toLowerCase();
+    const users = name
+      ? normalized.data.users.filter((user) =>
+          `${user.firstName} ${user.lastName}`.toLowerCase().includes(name)
+          || `${user.lastName} ${user.firstName}`.toLowerCase().includes(name))
+      : normalized.data.users;
+
+    return {
+      ok: true,
+      data: {
+        scope: "teacher",
+        teacher: summarizeTeacher(teacher.data),
+        users,
+        ...(name ? { name: query.name } : {}),
+      },
+    };
+  }
+
+  /**
+   * Timetable of a class (C), group (G), room (S) or teacher (P).
+   * Subject to the account's consultation rights — the API may refuse (403).
+   */
+  async getEntityEmploiDuTemps(
+    query: ConsultationEmploiDuTempsQuery,
+  ): Promise<DataResult<EstablishmentEmploiDuTempsResult>> {
+    const teacher = await this.ensureTeacherSelection(query.accountId);
+    if (!teacher.ok) return teacher;
+
+    const response = await this.fetchData(
+      entityEmploiDuTempsUrl(query.entityType, query.entityId, { version: this.http.version }),
+      { dateDebut: query.dateDebut, dateFin: query.dateFin, avecTrous: false },
+    );
+    if (!response.ok) return response;
+
+    const normalized = normalizeEmploiDuTempsResponse(response.data);
+    if (!normalized.ok || !normalized.data) {
+      return this.failure(
+        normalized.message ?? `Unexpected entity emploi du temps response code ${normalized.code}`,
+        true,
+      );
+    }
+
+    return {
+      ok: true,
+      data: {
+        scope: "teacher",
+        teacher: summarizeTeacher(teacher.data),
+        entityType: query.entityType,
+        entityId: query.entityId,
+        dateDebut: query.dateDebut,
+        dateFin: query.dateFin,
         ...normalized.data,
       },
     };

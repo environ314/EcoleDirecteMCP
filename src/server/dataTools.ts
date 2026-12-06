@@ -40,6 +40,9 @@ import type {
   TeacherRoomsResult,
   TeacherStudentCarnetCorrespondanceResult,
   TeacherStudentNotesResult,
+  EstablishmentListResult,
+  EstablishmentTeachersResult,
+  EstablishmentEmploiDuTempsResult,
 } from "../ecoledirecte/data/service.js";
 import { log } from "../ecoledirecte/logging.js";
 import { serialize } from "./serialize.js";
@@ -129,6 +132,19 @@ const teacherMessageDetailQuerySchema = {
 
 const teacherEmploiDuTempsQuerySchema = {
   ...teacherQuerySchema,
+  dateDebut: z.string(),
+  dateFin: z.string(),
+};
+
+const consultationTeachersQuerySchema = {
+  ...teacherQuerySchema,
+  name: z.string().optional(),
+};
+
+const consultationEmploiDuTempsQuerySchema = {
+  ...teacherQuerySchema,
+  entityType: z.enum(["C", "G", "S", "P"]),
+  entityId: z.number().int().positive(),
   dateDebut: z.string(),
   dateFin: z.string(),
 };
@@ -632,6 +648,52 @@ export function registerDataTools(server: McpServer, data: EdDataService): void 
     }),
   );
 
+  // ── Consultation (CONSULTATION_ETABLISSEMENT) ─────────────────
+
+  server.tool(
+    "list_establishment_classes",
+    "Consultation: list ALL classes of the teacher's establishment(s), grouped by establishment and niveau, with class ids and professeurs principaux. Use ids with get_establishment_emploi_du_temps (typeEntity C).",
+    teacherQuerySchema,
+    async (args) => serialize(async () => {
+      log("info", "list_establishment_classes tool invoked");
+      const result = await data.getEstablishmentList(args);
+      return resultForEstablishmentClasses(result);
+    }),
+  );
+
+  server.tool(
+    "list_establishment_groups",
+    "Consultation: list ALL groups of the teacher's establishment(s), with group ids. Use ids with get_establishment_emploi_du_temps (typeEntity G).",
+    teacherQuerySchema,
+    async (args) => serialize(async () => {
+      log("info", "list_establishment_groups tool invoked");
+      const result = await data.getEstablishmentList(args);
+      return resultForEstablishmentGroups(result);
+    }),
+  );
+
+  server.tool(
+    "list_establishment_teachers",
+    "Consultation: list the teacher directory of the establishment(s) (id, nom, prénom). Optional case-insensitive name filter. Use ids with get_establishment_emploi_du_temps (typeEntity P).",
+    consultationTeachersQuerySchema,
+    async (args) => serialize(async () => {
+      log("info", "list_establishment_teachers tool invoked");
+      const result = await data.listEstablishmentTeachers(args);
+      return resultForEstablishmentTeachers(result);
+    }),
+  );
+
+  server.tool(
+    "get_establishment_emploi_du_temps",
+    "Consultation: timetable of any class (entityType C), group (G), room (S) or teacher (P) of the establishment, for a date range (YYYY-MM-DD). Find entity ids via list_establishment_classes / list_establishment_groups / list_teacher_rooms / list_establishment_teachers. Subject to consultation rights (403 if not permitted).",
+    consultationEmploiDuTempsQuerySchema,
+    async (args) => serialize(async () => {
+      log("info", "get_establishment_emploi_du_temps tool invoked");
+      const result = await data.getEntityEmploiDuTemps(args);
+      return resultForEstablishmentEmploiDuTemps(result);
+    }),
+  );
+
   server.tool(
     "get_teacher_note_settings",
     "Get grading configuration (composantes, types de devoirs, paramètres) for the teacher.",
@@ -977,6 +1039,51 @@ function resultForTeacherRooms(
   return successResult(summary, result.data);
 }
 
+// ── Consultation (CONSULTATION_ETABLISSEMENT) ─────────────────
+
+function resultForEstablishmentClasses(result: DataResult<EstablishmentListResult>) {
+  if (!result.ok) return failureResult(result);
+  const summary = `${result.data.totalClasses} class(es) across ${result.data.establishments.length} establishment(s) for ${result.data.teacher.name}.`;
+  const { establishments, totalClasses, scope, teacher } = result.data;
+  return successResult(summary, {
+    scope,
+    teacher,
+    totalClasses,
+    establishments,
+  });
+}
+
+function resultForEstablishmentGroups(result: DataResult<EstablishmentListResult>) {
+  if (!result.ok) return failureResult(result);
+  const summary = `${result.data.totalGroups} group(s) for ${result.data.teacher.name}.`;
+  return successResult(summary, {
+    scope: result.data.scope,
+    teacher: result.data.teacher,
+    totalGroups: result.data.totalGroups,
+    groups: result.data.groups,
+  });
+}
+
+function resultForEstablishmentTeachers(result: DataResult<EstablishmentTeachersResult>) {
+  if (!result.ok) return failureResult(result);
+  const filter = result.data.name ? ` matching "${result.data.name}"` : "";
+  const summary = `${result.data.users.length} teacher(s)${filter} for ${result.data.teacher.name}.`;
+  return successResult(summary, result.data);
+}
+
+function resultForEstablishmentEmploiDuTemps(result: DataResult<EstablishmentEmploiDuTempsResult>) {
+  if (!result.ok) return failureResult(result);
+  const kind = result.data.entityType === "C"
+    ? "class"
+    : result.data.entityType === "G"
+      ? "group"
+      : result.data.entityType === "S"
+        ? "room"
+        : "teacher";
+  const summary = `${result.data.totalEvents} timetable events across ${result.data.days.length} days for ${kind} ${result.data.entityId} (${result.data.dateDebut} → ${result.data.dateFin}).`;
+  return successResult(summary, result.data);
+}
+
 function resultForTeacherNoteSettings(
   result: Awaited<ReturnType<EdDataService["getTeacherNoteSettings"]>>,
 ) {
@@ -1105,6 +1212,11 @@ function successResult(
     | TeacherRoomsResult
     | TeacherStudentCarnetCorrespondanceResult
     | TeacherStudentNotesResult
+    | EstablishmentListResult
+    | EstablishmentTeachersResult
+    | EstablishmentEmploiDuTempsResult
+    | { scope: string; teacher: { name: string }; totalGroups: number; groups: unknown }
+    | { scope: string; teacher: { name: string }; totalClasses: number; establishments: unknown }
     | { scope: string; teacher: { name: string }; classes: unknown },
   options: { compact?: boolean } = {},
 ) {

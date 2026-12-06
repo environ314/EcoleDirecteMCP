@@ -270,6 +270,35 @@ export function teacherRoomsUrl(opts: { version?: string } = {}): string {
   return `${TEACHER_API_BASE}/${API_VERSION}/salles.awp?verbe=get&v=${v}`;
 }
 
+// ── Consultation (CONSULTATION_ETABLISSEMENT) routes ───────────
+
+/** Full establishment tree: every niveau/class of every establishment, plus every group. */
+export function establishmentListUrl(opts: { version?: string } = {}): string {
+  const v = opts.version ?? DEFAULT_APP_VERSION;
+  return `${API_BASE}/${API_VERSION}/niveauxListeAll.awp?verbe=get&v=${v}`;
+}
+
+/** User directory of the establishment(s). `segment` maps the web app's account types: P → professeurs. */
+export function establishmentUsersUrl(
+  segment: "professeurs" | "personnels",
+  opts: { version?: string } = {},
+): string {
+  const v = opts.version ?? DEFAULT_APP_VERSION;
+  return `${API_BASE}/${API_VERSION}/utilisateurs/${segment}.awp?verbe=get&v=${v}`;
+}
+
+export type ConsultationEntityType = "C" | "G" | "S" | "P";
+
+/** Timetable of a class (C), group (G), room (S) or teacher (P) — subject to consultation rights. */
+export function entityEmploiDuTempsUrl(
+  entityType: ConsultationEntityType,
+  entityId: number,
+  opts: { version?: string } = {},
+): string {
+  const v = opts.version ?? DEFAULT_APP_VERSION;
+  return `${API_BASE}/${API_VERSION}/${entityType}/${entityId}/emploidutemps.awp?verbe=get&v=${v}`;
+}
+
 export function teacherNoteSettingsUrl(teacherId: number, opts: { version?: string } = {}): string {
   const v = opts.version ?? DEFAULT_APP_VERSION;
   return `${TEACHER_API_BASE}/${API_VERSION}/enseignants/${teacherId}/parametrages.awp?verbe=get&v=${v}`;

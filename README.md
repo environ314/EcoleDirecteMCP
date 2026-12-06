@@ -183,6 +183,10 @@ When no profile is specified, tools use the legacy default paths (`~/.ecoledirec
 | `get_teacher_cahier_de_textes` | Get teacher cahier de textes slots for a date range, with optional class/group and subject filters |
 | `get_teacher_attendance_roster` | Get the attendance roster for a selected class or group and time window (`entityId`, `entityType`, `startTime`, `endTime`) |
 | `list_teacher_rooms` | List available rooms for the teacher's establishment |
+| `list_establishment_classes` | Consultation: list ALL classes of the teacher's establishment(s), grouped by niveau, with ids and professeurs principaux |
+| `list_establishment_groups` | Consultation: list ALL groups of the teacher's establishment(s), with ids |
+| `list_establishment_teachers` | Consultation: list the teacher directory (ids, names), optional `name` filter |
+| `get_establishment_emploi_du_temps` | Consultation: timetable of any class (`C`), group (`G`), room (`S`) or teacher (`P`) for a date range — subject to the account's consultation rights |
 | `get_teacher_note_settings` | Get grading configuration (components, homework types, establishment parameters) |
 | `get_teacher_gradebook_catalog` | Get the full gradebook navigation catalog (establishments, classes, groups, periods, subjects, council dates, attendance grid) |
 | `get_teacher_gradebook_notes` | Get the populated grade grid for a selected class or group, period, and subject |
